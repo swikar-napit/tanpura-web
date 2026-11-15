@@ -17,8 +17,14 @@ const NOTE_FILE = {
 let audioCtx = null;
 let gainNode = null;
 let sourceNode = null;
+let sourceGain = null;       // per-source fade envelope (lets us crossfade between notes)
 let audioBuffer = null;
 let isPlaying = false;
+let currentDroneFile = null; // e.g. "c" or "mc" — which sample is sounding right now
+let practiceStartedDrone = false; // true if Scale Practice (not the Start button) turned the drone on
+let droneRequestId = 0;      // lets a late-loading sample be ignored if something newer was requested
+
+const DRONE_FADE = 0.04;     // seconds — short crossfade so note changes never click
 
 function getAudioContext() {
   if (!audioCtx) {
@@ -30,17 +36,33 @@ function getAudioContext() {
   return audioCtx;
 }
 
-function playBuffer(buffer) {
-  if (sourceNode) {
-    try { sourceNode.stop(0); } catch (e) { }
-    sourceNode = null;
-  }
+// Start `buffer` looping at audio-clock time `when` (default: now),
+// crossfading out whatever drone is currently sounding.
+function playBuffer(buffer, when) {
   const ctx = getAudioContext();
-  sourceNode = ctx.createBufferSource();
-  sourceNode.buffer = buffer;
-  sourceNode.loop = true;
-  sourceNode.connect(gainNode);
-  sourceNode.start(0);
+  const t = Math.max(when || 0, ctx.currentTime);
+
+  if (sourceNode) {
+    try {
+      sourceGain.gain.cancelScheduledValues(t);
+      sourceGain.gain.setValueAtTime(1, t);
+      sourceGain.gain.linearRampToValueAtTime(0, t + DRONE_FADE);
+      sourceNode.stop(t + DRONE_FADE + 0.02);
+    } catch (e) { }
+  }
+
+  const src = ctx.createBufferSource();
+  const g = ctx.createGain();
+  src.buffer = buffer;
+  src.loop = true;
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(1, t + DRONE_FADE);
+  src.connect(g);
+  g.connect(gainNode);
+  src.start(t);
+
+  sourceNode = src;
+  sourceGain = g;
 }
 
 // Cache of decoded buffers, keyed by filename (e.g. "c", "mc")
@@ -91,26 +113,62 @@ function preloadAllNotes(priorityNote) {
   });
 }
 
+function droneFileFor(note) {
+  return (shruthiToggle.checked ? "m" : "") + NOTE_FILE[note];
+}
+
 async function startTanpura(note) {
   const ctx = getAudioContext();
   if (ctx.state === "suspended") await ctx.resume();
 
-  const madhyam = shruthiToggle.checked ? "m" : "";
-  const filename = madhyam + NOTE_FILE[note];
+  const filename = droneFileFor(note);
+  const requestId = ++droneRequestId;
 
   const buffer = await loadAndDecode(filename);
+  if (requestId !== droneRequestId) return; // something newer took over while loading
   audioBuffer = buffer;
   playBuffer(buffer);
+  currentDroneFile = filename;
   isPlaying = true;
+  refreshSwaraHighlight();
 }
 
 function stopTanpura() {
+  droneRequestId++;
   if (sourceNode) {
     try { sourceNode.stop(0); } catch (e) { }
     sourceNode = null;
+    sourceGain = null;
   }
   audioBuffer = null;
+  currentDroneFile = null;
   isPlaying = false;
+  practiceStartedDrone = false;
+  refreshSwaraHighlight();
+}
+
+// Change the drone to `note` at audio-clock time `when` (used by Scale Practice).
+// If that sample is already sounding, leave it alone so it doesn't restart.
+function switchDrone(note, when) {
+  const ctx = getAudioContext();
+  const filename = droneFileFor(note);
+  if (filename === currentDroneFile && sourceNode) return;
+
+  const requestId = ++droneRequestId;
+  const go = (buffer, t) => {
+    if (requestId !== droneRequestId) return;
+    audioBuffer = buffer;
+    playBuffer(buffer, t);
+    currentDroneFile = filename;
+    refreshSwaraHighlight();
+  };
+
+  const cached = bufferCache.get(filename);
+  if (cached) {
+    go(cached, when);
+  } else {
+    loadAndDecode(filename).then((b) => go(b, 0)).catch(console.error);
+  }
 }
 
 // ===== Volume slider =====
@@ -147,12 +205,13 @@ NOTES.forEach(note => {
     btn.setAttribute("aria-pressed", "true");
     selectedNote = note;
     selectedPitch.textContent = note;
+    renderScale();
 
     if (isPlaying) {
       transportBtn.textContent = "… Loading";
       transportBtn.disabled = true;
       try {
-        await startTanpura(selectedNote);
+        await startTanpura(droneNote());
         transportBtn.textContent = "■ Stop";
       } catch (err) {
         console.error(err);
@@ -183,7 +242,7 @@ transportBtn.addEventListener("click", async () => {
     transportBtn.textContent = "… Loading";
     transportBtn.disabled = true;
     try {
-      await startTanpura(selectedNote);
+      await startTanpura(droneNote());
       transportBtn.textContent = "■ Stop";
       transportBtn.classList.add("playing");
       transportBtn.setAttribute("aria-pressed", "true");
@@ -505,6 +564,7 @@ function scheduleClick(beatIndex, time) {
 function metroScheduler() {
   const ctx = getAudioContext();
   while (nextNoteTime < ctx.currentTime + SCHEDULE_AHEAD_TIME) {
+    if (currentBeat === 0) onBarStart(nextNoteTime); // Scale Practice: move the drone on the downbeat
     scheduleClick(currentBeat, nextNoteTime);
     nextNoteTime += 60.0 / bpm;
     currentBeat = (currentBeat + 1) % beatsPerBar;
@@ -517,8 +577,9 @@ async function startMetronome() {
   if (ctx.state === "suspended") await ctx.resume();
   currentBeat = 0;
   nextNoteTime = ctx.currentTime + 0.05;
-  metroScheduler();
   metroIsPlaying = true;
+  if (practiceOn) beginPractice(false);
+  metroScheduler();
 }
 
 function stopMetronome() {
@@ -526,6 +587,7 @@ function stopMetronome() {
   metroTimerId = null;
   metroIsPlaying = false;
   metroLightsEl.querySelectorAll(".metro-light").forEach((l) => l.classList.remove("lit"));
+  if (practiceOn) endPractice();
 }
 
 // Tap tempo: average the gaps between the last few taps (up to 8),
@@ -575,6 +637,185 @@ metroBtn.addEventListener("click", async () => {
 });
 
 
+// ===== Scale practice (sargam ladder) =====
+// Walks the drone up (and/or down) the major scale of the selected pitch,
+// one swara per bar of the metronome:  Sa Re Ga Ma Pa Dha Ni Sa'
+// Major scale = W W H W W W H  →  semitone offsets 0 2 4 5 7 9 11 12.
+// Each swara's drone is the tanpura sample tuned to that note, so the ear
+// hears "Sa", then the whole drone moves to "Re", and so on.
+const SWARAS = [
+  { name: "Sa", offset: 0 },
+  { name: "Re", offset: 2 },
+  { name: "Ga", offset: 4 },
+  { name: "Ma", offset: 5 },
+  { name: "Pa", offset: 7 },
+  { name: "Dha", offset: 9 },
+  { name: "Ni", offset: 11 },
+  { name: "Sa", offset: 12, high: true },
+];
+
+// Order of swara indices, repeated forever. Up & Down leaves out the repeated
+// end notes so the turnaround doesn't play the same note twice in a row.
+const PATTERNS = {
+  up: [0, 1, 2, 3, 4, 5, 6, 7],
+  down: [7, 6, 5, 4, 3, 2, 1, 0],
+  updown: [0, 1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 3, 2, 1],
+};
+
+const practiceToggle = document.getElementById("practiceToggle");
+const swaraGrid = document.getElementById("swaraGrid");
+const scaleNameEl = document.getElementById("scaleName");
+const patternBtns = document.querySelectorAll(".seg-btn[data-pattern]");
+
+let practiceOn = false;
+let practicePattern = "up";
+let practiceStep = 0;   // position in the pattern
+let currentSwara = 0;   // swara index of the bar being scheduled
+let practiceShown = -1; // swara index lit up while practice is running
+
+function swaraNote(i) {
+  return NOTES[(NOTES.indexOf(selectedNote) + SWARAS[i].offset) % 12];
+}
+
+function practiceRunning() {
+  return practiceOn && metroIsPlaying;
+}
+
+// Which note should the drone be on right now?
+function droneNote() {
+  return practiceRunning() ? swaraNote(currentSwara) : selectedNote;
+}
+
+function setTransportUI(playing) {
+  transportBtn.textContent = playing ? "■ Stop" : "▶ Start";
+  transportBtn.classList.toggle("playing", playing);
+  transportBtn.setAttribute("aria-pressed", String(playing));
+}
+
+// Build the 8 swara buttons for the selected pitch.
+function renderScale() {
+  scaleNameEl.textContent = selectedNote + " Major";
+  swaraGrid.innerHTML = "";
+  SWARAS.forEach((swara, i) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "swara-btn" + (swara.high ? " swara-btn--high" : "");
+    btn.dataset.index = i;
+    btn.setAttribute("aria-label",
+      `${swara.high ? "Higher " : ""}${swara.name}, note ${swaraNote(i)}. Play drone.`);
+    btn.innerHTML =
+      `<span class="swara-name">${swara.name}</span>` +
+      `<span class="swara-note">${swaraNote(i)}</span>`;
+    btn.addEventListener("click", () => previewSwara(i));
+    swaraGrid.appendChild(btn);
+  });
+  refreshSwaraHighlight();
+}
+
+// Light up the swara that is sounding. While practice runs that follows the
+// bars; otherwise it follows whichever drone sample is currently playing.
+function refreshSwaraHighlight() {
+  let active = -1;
+  if (practiceRunning()) {
+    active = practiceShown;
+  } else if (isPlaying && currentDroneFile) {
+    active = SWARAS.findIndex((_, i) => droneFileFor(swaraNote(i)) === currentDroneFile);
+  }
+  swaraGrid.querySelectorAll(".swara-btn").forEach((btn, i) => {
+    const on = i === active;
+    btn.classList.toggle("active", on);
+    if (on) btn.setAttribute("aria-current", "step");
+    else btn.removeAttribute("aria-current");
+  });
+}
+
+// Tap a swara to hear its drone (ear-check without running the metronome).
+async function previewSwara(i) {
+  if (practiceRunning()) return; // the metronome is driving the drone
+  try {
+    await startTanpura(swaraNote(i));
+    setTransportUI(true);
+    refreshSwaraHighlight();
+  } catch (err) {
+    console.error(err);
+    alert(`Could not load the drone for ${swaraNote(i)}. Make sure the audio file exists.`);
+  }
+}
+
+// Called by the metronome scheduler on every downbeat, with the exact audio
+// time of that beat, so the drone change lands on the click.
+function onBarStart(time) {
+  if (!practiceOn) return;
+
+  const seq = PATTERNS[practicePattern];
+  const idx = seq[practiceStep % seq.length];
+  practiceStep++;
+  currentSwara = idx;
+
+  if (isPlaying) switchDrone(swaraNote(idx), time);
+
+  const delayMs = Math.max(0, (time - getAudioContext().currentTime) * 1000);
+  setTimeout(() => {
+    if (!practiceRunning()) return;
+    practiceShown = idx;
+    refreshSwaraHighlight();
+  }, delayMs);
+}
+
+function beginPractice(immediate) {
+  practiceStep = 0;
+  currentSwara = 0;
+  practiceShown = -1;
+  if (!isPlaying) {
+    practiceStartedDrone = true;
+    if (immediate) {
+      startTanpura(selectedNote)
+        .then(() => { setTransportUI(true); refreshSwaraHighlight(); })
+        .catch(console.error);
+    } else {
+      // The scheduler starts the drone on the very first downbeat.
+      isPlaying = true;
+      setTransportUI(true);
+    }
+  }
+}
+
+// Leave practice: go back to plain Sa. If practice is what turned the drone
+// on, turn it off again; if the person already had it playing, keep it going.
+function endPractice() {
+  practiceShown = -1;
+  currentSwara = 0;
+  practiceStep = 0;
+  if (practiceStartedDrone) {
+    stopTanpura();
+    setTransportUI(false);
+  } else if (isPlaying) {
+    switchDrone(selectedNote);
+  }
+  refreshSwaraHighlight();
+}
+
+practiceToggle.addEventListener("change", () => {
+  practiceOn = practiceToggle.checked;
+  if (!metroIsPlaying) return;
+  if (practiceOn) beginPractice(true);
+  else endPractice();
+});
+
+patternBtns.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    practicePattern = btn.dataset.pattern;
+    practiceStep = 0; // next bar starts the new pattern from its beginning
+    patternBtns.forEach((b) => {
+      const on = b === btn;
+      b.classList.toggle("selected", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+  });
+});
+
+renderScale();
+
 // ===== Madhyam Shruthi toggle =====
 const shruthiToggle = document.getElementById("shruthiToggle");
 
@@ -583,7 +824,7 @@ shruthiToggle.addEventListener("change", async () => {
     transportBtn.textContent = "… Loading";
     transportBtn.disabled = true;
     try {
-      await startTanpura(selectedNote);
+      await startTanpura(droneNote());
       transportBtn.textContent = "■ Stop";
     } catch (err) {
       console.error(err);

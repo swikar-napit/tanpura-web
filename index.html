@@ -157,6 +157,42 @@
           </button>
         </div>
       </div>
+
+      <div class="app app--practice">
+        <header class="titlebar titlebar--practice">
+          <p class="eyebrow">Ear training</p>
+          <h1>Sargam Practice</h1>
+          <p>The drone climbs the scale one bar at a time. Sing or play each swara before it moves on.</p>
+        </header>
+
+        <div class="card">
+          <div class="toggle-row">
+            <div>
+              <div class="name">Follow the metronome</div>
+              <div class="sub">Move to the next swara at the start of every bar</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="practiceToggle" aria-label="Move the drone up the scale with the metronome">
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="label">Scale <span class="value" id="scaleName">C Major</span></div>
+          <div class="swara-grid" id="swaraGrid" role="group" aria-label="Scale notes"></div>
+          <p class="practice-hint">Sa is the pitch you select above. Tap any swara to hear its drone.</p>
+        </div>
+
+        <div class="card">
+          <div class="label">Pattern</div>
+          <div class="seg" role="group" aria-label="Practice pattern">
+            <button type="button" class="seg-btn selected" data-pattern="up" aria-pressed="true">Ascending</button>
+            <button type="button" class="seg-btn" data-pattern="down" aria-pressed="false">Descending</button>
+            <button type="button" class="seg-btn" data-pattern="updown" aria-pressed="false">Up &amp; down</button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 

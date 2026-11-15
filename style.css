@@ -842,3 +842,145 @@ input[type="range"]:focus-visible {
     max-width: 440px;
   }
 }
+
+/* ===== Sargam practice panel ===== */
+.layout-row .app--practice {
+  flex: 1 1 100%;
+  max-width: 900px;
+}
+
+.titlebar--practice {
+  background: linear-gradient(135deg, #1f5c4c, #3f9c80 85%);
+}
+
+.swara-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 9px;
+}
+
+.swara-btn {
+  appearance: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 16px 0 12px;
+  border: 1.5px solid var(--control-border-soft);
+  background: var(--control-bg-soft);
+  border-radius: 8px;
+  cursor: pointer;
+  color: var(--text-secondary-70);
+  transition: all 0.15s ease;
+}
+
+.swara-name {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.swara-note {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary-50);
+}
+
+/* Higher Sa carries a dot above it, as in written sargam. */
+.swara-btn--high .swara-name::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  margin-left: -2.5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.swara-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-08);
+}
+
+.swara-btn:active {
+  transform: scale(0.96);
+}
+
+.swara-btn.active {
+  background: linear-gradient(135deg, #1f5c4c, #3f9c80);
+  border-color: transparent;
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(63, 156, 128, 0.35);
+}
+
+.swara-btn.active .swara-name,
+.swara-btn.active .swara-note {
+  color: #fff;
+}
+
+.swara-btn.active.swara-btn--high .swara-name::before {
+  background: #fff;
+}
+
+.swara-btn:focus-visible,
+.seg-btn:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.practice-hint {
+  margin: 14px 0 0;
+  font-size: 0.78rem;
+  color: var(--text-secondary-45);
+}
+
+.seg {
+  display: flex;
+  gap: 9px;
+}
+
+.seg-btn {
+  appearance: none;
+  flex: 1;
+  padding: 13px 0;
+  border: 1.5px solid var(--control-border-soft);
+  background: var(--control-bg-soft);
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--text-secondary-70);
+  transition: all 0.15s ease;
+}
+
+.seg-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-08);
+}
+
+.seg-btn.selected {
+  background: linear-gradient(135deg, var(--accent-dark), var(--accent-teal));
+  color: #fff;
+  border-color: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .swara-btn.active {
+    transform: none;
+  }
+}
+
+/* Keep the practice panel full-width when the two main panels stack. */
+@media (max-width: 920px) {
+  .layout-row .app--practice {
+    max-width: 440px;
+  }
+
+  .swara-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
