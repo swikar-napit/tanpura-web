@@ -426,6 +426,7 @@ const BEATS_MAX = 16;
 
 let bpm = parseInt(bpmSlider.value, 10);
 let beatsPerBar = 4;
+let accents = [true, false, false, false]; // which beats are checkpoints (louder click, orange light)
 let metroIsPlaying = false;
 let metroTimerId = null;
 let nextNoteTime = 0;
@@ -557,12 +558,32 @@ beatsMinusBtn.addEventListener("click", () => setBeatsPerBar(beatsPerBar - 1));
 beatsPlusBtn.addEventListener("click", () => setBeatsPerBar(beatsPerBar + 1));
 
 function buildMetroLights() {
+  // Keep the person's choices when beats-per-bar changes; new beats start unmarked.
+  accents = Array.from({ length: beatsPerBar }, (_, i) => (i < accents.length ? accents[i] : false));
+
   metroLightsEl.innerHTML = "";
   for (let i = 0; i < beatsPerBar; i++) {
-    const light = document.createElement("span");
-    light.className = "metro-light" + (i === 0 ? " accent" : "");
+    const light = document.createElement("button");
+    light.type = "button";
+    light.className = "metro-light" + (accents[i] ? " accent" : "");
+    light.dataset.beat = i;
+    updateLightLabel(light, i);
+    light.addEventListener("click", () => toggleAccent(i));
     metroLightsEl.appendChild(light);
   }
+}
+
+function updateLightLabel(light, i) {
+  light.setAttribute("aria-pressed", String(accents[i]));
+  light.setAttribute("aria-label", `Beat ${i + 1}, checkpoint ${accents[i] ? "on" : "off"}`);
+}
+
+// Tap a light to mark / unmark that beat as a checkpoint.
+function toggleAccent(i) {
+  accents[i] = !accents[i];
+  const light = metroLightsEl.children[i];
+  light.classList.toggle("accent", accents[i]);
+  updateLightLabel(light, i);
 }
 buildMetroLights();
 updateBeatsDisplay();
@@ -582,7 +603,7 @@ function scheduleClick(beatIndex, time) {
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
 
-  const isAccent = beatIndex === 0;
+  const isAccent = !!accents[beatIndex];
   osc.frequency.value = isAccent ? 1500 : 1000;
 
   gain.gain.setValueAtTime(0, time);
