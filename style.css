@@ -902,6 +902,10 @@ input[type="range"]:focus-visible {
   background: var(--accent);
 }
 
+.swara-btn.active.swara-btn--high .swara-name::before {
+  background: #fff;
+}
+
 .swara-btn:hover {
   border-color: var(--accent);
   background: var(--accent-08);
@@ -921,10 +925,6 @@ input[type="range"]:focus-visible {
 .swara-btn.active .swara-name,
 .swara-btn.active .swara-note {
   color: #fff;
-}
-
-.swara-btn.active.swara-btn--high .swara-name::before {
-  background: #fff;
 }
 
 .swara-btn:focus-visible,

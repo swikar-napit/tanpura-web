@@ -698,7 +698,10 @@ metroBtn.addEventListener("click", async () => {
 
 // ===== Scale practice (sargam ladder) =====
 // Walks the drone up (and/or down) the major scale of the selected pitch,
-// one swara per bar of the metronome:  Sa Re Ga Ma Pa Dha Ni Sa'
+// one swara per bar of the metronome.
+//   Ascending:  Sa Re Ga Ma Pa Dha Ni            (then back to Sa)
+//   Descending: Sa' Ni Dha Pa Ma Ga Re Sa        (higher Sa down to Sa)
+//   Up & down:  Sa ... Ni Sa' Ni ... Re          (Sa to higher Sa and back)
 // Major scale = W W H W W W H  →  semitone offsets 0 2 4 5 7 9 11 12.
 // Each swara's drone is the tanpura sample tuned to that note, so the ear
 // hears "Sa", then the whole drone moves to "Re", and so on.
@@ -713,10 +716,12 @@ const SWARAS = [
   { name: "Sa", offset: 12, high: true },
 ];
 
-// Order of swara indices, repeated forever. Up & Down leaves out the repeated
-// end notes so the turnaround doesn't play the same note twice in a row.
+// Order of swara indices, repeated forever. Index 7 is the higher Sa.
+// Ascending stops at Ni; Descending and Up & Down use the full Sa to higher Sa.
+// Up & Down leaves out the repeated end notes so the turnaround never plays
+// the same note twice in a row.
 const PATTERNS = {
-  up: [0, 1, 2, 3, 4, 5, 6, 7],
+  up: [0, 1, 2, 3, 4, 5, 6],
   down: [7, 6, 5, 4, 3, 2, 1, 0],
   updown: [0, 1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 3, 2, 1],
 };
