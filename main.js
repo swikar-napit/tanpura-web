@@ -18,6 +18,7 @@ let audioCtx = null;
 let gainNode = null;
 let sourceNode = null;
 let sourceGain = null;       // per-source fade envelope (lets us crossfade between notes)
+let sourceNorm = 1;          // loudness-normalisation gain of the sounding sample
 let audioBuffer = null;
 let isPlaying = false;
 let currentDroneFile = null; // e.g. "c" or "mc" — which sample is sounding right now
@@ -36,16 +37,44 @@ function getAudioContext() {
   return audioCtx;
 }
 
+// ===== Loudness normalisation =====
+// The recordings were not all captured at the same level, so some notes sounded
+// louder than others. When a file is decoded we measure its average loudness
+// (RMS) and work out the gain that brings it to one common level. The gain is
+// capped so a sample's peaks never clip.
+const TARGET_RMS = 0.12;   // common loudness every note is brought to (about -18 dBFS)
+const PEAK_CEILING = 0.9;  // never boost a sample's loudest peak past this
+
+function loudnessGainFor(buffer) {
+  let sumSq = 0;
+  let count = 0;
+  let peak = 0;
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    const data = buffer.getChannelData(c);
+    for (let i = 0; i < data.length; i++) {
+      const v = data[i];
+      sumSq += v * v;
+      const a = v < 0 ? -v : v;
+      if (a > peak) peak = a;
+    }
+    count += data.length;
+  }
+  const rms = Math.sqrt(sumSq / Math.max(1, count));
+  if (rms < 1e-6 || peak < 1e-6) return 1; // silent file: leave alone
+  return Math.min(TARGET_RMS / rms, PEAK_CEILING / peak);
+}
+
 // Start `buffer` looping at audio-clock time `when` (default: now),
 // crossfading out whatever drone is currently sounding.
 function playBuffer(buffer, when) {
   const ctx = getAudioContext();
   const t = Math.max(when || 0, ctx.currentTime);
+  const norm = buffer.normGain || 1;
 
   if (sourceNode) {
     try {
       sourceGain.gain.cancelScheduledValues(t);
-      sourceGain.gain.setValueAtTime(1, t);
+      sourceGain.gain.setValueAtTime(sourceNorm, t);
       sourceGain.gain.linearRampToValueAtTime(0, t + DRONE_FADE);
       sourceNode.stop(t + DRONE_FADE + 0.02);
     } catch (e) { }
@@ -56,13 +85,14 @@ function playBuffer(buffer, when) {
   src.buffer = buffer;
   src.loop = true;
   g.gain.setValueAtTime(0, t);
-  g.gain.linearRampToValueAtTime(1, t + DRONE_FADE);
+  g.gain.linearRampToValueAtTime(norm, t + DRONE_FADE);
   src.connect(g);
   g.connect(gainNode);
   src.start(t);
 
   sourceNode = src;
   sourceGain = g;
+  sourceNorm = norm;
 }
 
 // Cache of decoded buffers, keyed by filename (e.g. "c", "mc")
@@ -84,6 +114,7 @@ async function loadAndDecode(filename) {
     })
     .then((arr) => ctx.decodeAudioData(arr))
     .then((buffer) => {
+      buffer.normGain = loudnessGainFor(buffer);
       bufferCache.set(filename, buffer);
       loadingPromises.delete(filename);
       return buffer;
@@ -189,45 +220,52 @@ const grid = document.getElementById("pitchGrid");
 const selectedPitch = document.getElementById("selectedPitch");
 let selectedNote = "C";
 
-NOTES.forEach(note => {
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.className = "pitch-btn" + (note === selectedNote ? " selected" : "");
-  btn.textContent = note;
-  btn.setAttribute("aria-pressed", note === selectedNote);
-
-  btn.addEventListener("click", async () => {
-    document.querySelectorAll(".pitch-btn").forEach(b => {
-      b.classList.remove("selected");
-      b.setAttribute("aria-pressed", "false");
-    });
-    btn.classList.add("selected");
-    btn.setAttribute("aria-pressed", "true");
-    selectedNote = note;
-    selectedPitch.textContent = note;
-    renderScale();
-
-    if (isPlaying) {
-      transportBtn.textContent = "… Loading";
-      transportBtn.disabled = true;
-      try {
-        await startTanpura(droneNote());
-        transportBtn.textContent = "■ Stop";
-      } catch (err) {
-        console.error(err);
-        stopTanpura();
-        transportBtn.textContent = "▶ Start";
-        transportBtn.classList.remove("playing");
-        transportBtn.setAttribute("aria-pressed", "false");
-        alert(`Could not load audio for ${note}. Make sure audio/${NOTE_FILE[note]}.wav exists.`);
-      } finally {
-        transportBtn.disabled = false;
-      }
-    }
+// Single place that changes the pitch (Sa). Both the main pitch grid and the
+// scale picker in the Sargam Practice panel call this, so they never disagree.
+async function selectPitch(note) {
+  document.querySelectorAll(".pitch-btn").forEach(b => {
+    const on = b.dataset.note === note;
+    b.classList.toggle("selected", on);
+    b.setAttribute("aria-pressed", String(on));
   });
+  selectedNote = note;
+  selectedPitch.textContent = note;
+  renderScale();
 
-  grid.appendChild(btn);
-});
+  if (isPlaying) {
+    transportBtn.textContent = "… Loading";
+    transportBtn.disabled = true;
+    try {
+      await startTanpura(droneNote());
+      transportBtn.textContent = "■ Stop";
+    } catch (err) {
+      console.error(err);
+      stopTanpura();
+      transportBtn.textContent = "▶ Start";
+      transportBtn.classList.remove("playing");
+      transportBtn.setAttribute("aria-pressed", "false");
+      alert(`Could not load audio for ${note}. Make sure audio/${NOTE_FILE[note]}.wav exists.`);
+    } finally {
+      transportBtn.disabled = false;
+    }
+  }
+}
+
+// Fill a grid with the 12 pitch buttons.
+function buildPitchButtons(container) {
+  NOTES.forEach(note => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "pitch-btn" + (note === selectedNote ? " selected" : "");
+    btn.dataset.note = note;
+    btn.textContent = note;
+    btn.setAttribute("aria-pressed", String(note === selectedNote));
+    btn.addEventListener("click", () => selectPitch(note));
+    container.appendChild(btn);
+  });
+}
+
+buildPitchButtons(grid);
 
 // ===== Play / Stop button =====
 const transportBtn = document.getElementById("transportBtn");

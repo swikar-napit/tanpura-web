@@ -57,6 +57,7 @@ This app brings that drone to your browser, alongside a metronome to keep your t
 - 🔢 **Adjustable beats per bar** — from 1 to 16, with a lit accent on the downbeat
 - 💡 **Live beat lights** — visual pulse in sync with every click, so you can follow along without sound
 - 📱 **Fully responsive** — works on phones, tablets, and desktops
+- 🎼 **Sargam practice** — pick Sa, and the drone climbs Sa Re Ga Ma Pa Dha Ni Sa' one bar at a time, in sync with the metronome (ascending, descending, or up & down)
 - ⚡ **Zero dependencies** — pure HTML, CSS, and JavaScript, no frameworks
 
 ---
@@ -123,6 +124,12 @@ Then open `http://localhost:5500` in your browser.
 3. Press the **play button** to start the click, alongside the tanpura or on its own
 4. Press it again to stop
 
+**Sargam practice (ear training):**
+1. Select your **pitch** in the tanpura panel — that is your Sa, and the major scale (W W H W W W H) is built from it automatically for all 12 pitches
+2. Turn on **Follow the metronome** and choose a **pattern**
+3. Press the metronome **play button** — the drone starts on Sa and moves to the next swara at the start of every bar
+4. Tap any swara to hear its drone on its own
+
 ---
 
 ## 📁 Project Structure
@@ -152,7 +159,8 @@ tanpura-web/
 - [x] Mobile responsive design
 - [x] GitHub Pages deployment
 - [x] Built-in metronome with tap tempo and adjustable beats per bar
-- [ ] Dark/light theme toggle
+- [x] Dark/light theme toggle
+- [x] Sargam practice — drone follows the scale bar by bar
 - [ ] Offline PWA support
 
 ---
