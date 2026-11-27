@@ -231,10 +231,12 @@ body {
   background: var(--theme-switcher-bg);
   border: 1px solid var(--theme-switcher-border);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+  -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
 }
 
 .theme-switcher-btn {
+  -webkit-appearance: none;
   appearance: none;
   border: none;
   background: transparent;
@@ -408,7 +410,10 @@ input[type="range"]::-moz-range-thumb {
 
 .slider {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   background: var(--switch-bg);
   border-radius: 26px;
   cursor: pointer;
@@ -444,6 +449,7 @@ input:checked+.slider::before {
 }
 
 .pitch-btn {
+  -webkit-appearance: none;
   appearance: none;
   width: 100%;
   border: 1.5px solid var(--control-border-soft);
@@ -524,6 +530,7 @@ input[type="range"]:focus-visible {
 }
 
 .metro-light {
+  -webkit-appearance: none;
   appearance: none;
   border: none;
   padding: 0;
@@ -567,6 +574,7 @@ input[type="range"]:focus-visible {
 }
 
 .bpm-step {
+  -webkit-appearance: none;
   appearance: none;
   border: 1.5px solid var(--control-border);
   background: transparent;
@@ -617,7 +625,10 @@ input[type="range"]:focus-visible {
 
 .bpm-main {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -699,6 +710,7 @@ input[type="range"]:focus-visible {
 }
 
 .chevron-btn {
+  -webkit-appearance: none;
   appearance: none;
   border: none;
   background: transparent;
@@ -727,6 +739,7 @@ input[type="range"]:focus-visible {
 }
 
 .tap-icon-btn {
+  -webkit-appearance: none;
   appearance: none;
   border: 1.5px solid var(--control-border);
   background: var(--control-bg-soft);
@@ -758,6 +771,7 @@ input[type="range"]:focus-visible {
 
 /* ===== Metronome: play button ===== */
 .metro-play-btn {
+  -webkit-appearance: none;
   appearance: none;
   border: none;
   width: 100%;
@@ -862,6 +876,7 @@ input[type="range"]:focus-visible {
 }
 
 .swara-btn {
+  -webkit-appearance: none;
   appearance: none;
   position: relative;
   display: flex;
@@ -945,6 +960,7 @@ input[type="range"]:focus-visible {
 }
 
 .seg-btn {
+  -webkit-appearance: none;
   appearance: none;
   flex: 1;
   padding: 13px 0;
@@ -1009,4 +1025,80 @@ input[type="range"]:focus-visible {
   display: flex;
   flex-direction: column;
   justify-content: center;
+}
+
+/* ===== Compatibility for old browsers without CSS Grid (e.g. iPad 3 / iOS 9 Safari) =====
+   Browsers that support grid ignore this whole block, so modern layout is unchanged.
+   Flex "gap" and grid are replaced with flex-wrap and margins. */
+@supports not (display: grid) {
+  .layout-row .app {
+    margin: 10px;
+  }
+
+  .theme-switcher-btn + .theme-switcher-btn {
+    margin-left: 2px;
+  }
+
+  .pitch-grid,
+  .swara-grid {
+    display: flex;
+    flex-wrap: wrap;
+    margin: -4px;
+  }
+
+  .pitch-btn {
+    width: calc(25% - 8px);
+    margin: 4px;
+  }
+
+  .swara-btn {
+    width: calc(12.5% - 8px);
+    margin: 4px;
+  }
+
+  .swara-note {
+    margin-top: 4px;
+  }
+
+  .seg-btn + .seg-btn {
+    margin-left: 9px;
+  }
+
+  .metro-light {
+    margin: 3px;
+  }
+
+  .bpm-center {
+    margin: 0 22px;
+  }
+
+  .bpm-col .bpm-step + .bpm-step {
+    margin-top: 14px;
+  }
+
+  .tempo-name {
+    margin-left: 14px;
+  }
+
+  .metro-stat > * + * {
+    margin-top: 12px;
+  }
+
+  .metro-stat-stepper > * + * {
+    margin-left: 10px;
+  }
+}
+
+@supports not (display: grid) {
+  @media (max-width: 920px) {
+    .swara-btn {
+      width: calc(25% - 8px);
+    }
+  }
+
+  @media (max-width: 380px) {
+    .bpm-center {
+      margin: 0 12px;
+    }
+  }
 }

@@ -59,6 +59,7 @@ This app brings that drone to your browser, alongside a metronome to keep your t
 - 📱 **Fully responsive** — works on phones, tablets, and desktops
 - 🎼 **Sargam practice** — pick Sa, and the drone climbs Sa Re Ga Ma Pa Dha Ni one bar at a time, in sync with the metronome (ascending, descending, or up & down)
 - ⚡ **Zero dependencies** — pure HTML, CSS, and JavaScript, no frameworks
+- 👴 **Works on old devices** — plain ES5 JavaScript with CSS fallbacks, tested to run on iOS 9 Safari (iPad 3rd gen)
 
 ---
 
@@ -83,7 +84,7 @@ Web Tanpura solves that:
 |---|---|
 | HTML5 | Structure and layout |
 | CSS3 | Dark UI styling and responsive design |
-| JavaScript (ES6+) | Audio engine and UI logic |
+| JavaScript (ES5) | Audio engine and UI logic (kept ES5 for old iPads/iOS 9) |
 | Web Audio API | Sample loading, decoding, and looping |
 | GitHub Pages | Free static hosting |
 
