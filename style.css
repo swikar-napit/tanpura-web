@@ -995,7 +995,15 @@ input[type="range"]:focus-visible {
 /* Keep the practice panel full-width when the two main panels stack. */
 @media (max-width: 920px) {
   .layout-row .app--practice {
+    /* In the stacked (column) layout, a percentage flex-basis collapses the panel to
+       zero height in old Safari. Size it from its content instead. */
+    flex: 0 0 auto;
+    width: 100%;
     max-width: 440px;
+  }
+
+  .layout-row .app {
+    flex-shrink: 0;
   }
 
   .swara-grid {
