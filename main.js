@@ -494,7 +494,7 @@
   var SCHEDULE_AHEAD_TIME = 0.1;
   var LOOKAHEAD_INTERVAL = 25;
   var BPM_MIN = 40;
-  var BPM_MAX = 208;
+  var BPM_MAX = 350;
   var BEATS_MIN = 1;
   var BEATS_MAX = 16;
 

@@ -53,7 +53,7 @@ This app brings that drone to your browser, alongside a metronome to keep your t
 - 🔊 **Smooth volume control** — real-time gain slider
 - ⏱️ **Built-in metronome** — sample-accurate Web Audio scheduling, so tempo never drifts
 - 👆 **Tap tempo** — tap along and it works out your BPM automatically
-- 🎚️ **1–208 BPM range** with Italian tempo names (Largo, Andante, Allegro, Prestissimo, etc.)
+- 🎚️ **40–350 BPM range** with Italian tempo names (Largo, Andante, Allegro, Prestissimo, etc.)
 - 🔢 **Adjustable beats per bar** — from 1 to 16, with a lit accent on the downbeat
 - 💡 **Live beat lights** — visual pulse in sync with every click, so you can follow along without sound
 - 📱 **Fully responsive** — works on phones, tablets, and desktops
