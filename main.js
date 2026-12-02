@@ -606,6 +606,8 @@
   function endRoll() {
     stopRollLoop();
     rollActive = false;
+    dragging = false;
+    dragPending = false;
     bpmMainEl.style.opacity = "1";
     bpmGhostUpEl.style.opacity = "";
     bpmGhostDnEl.style.opacity = "";
@@ -640,19 +642,8 @@
     if (rollActive) endRoll();
   }
 
-  function setBpmAnimated(value) {
-    var target = clamp(value, BPM_MIN, BPM_MAX);
-    if (target === bpm) return;
-
-    var from = bpm;
-    bpm = target;
-    bpmMainEl.textContent = bpm;
-    bpmMainEl.setAttribute("aria-label", bpm + " beats per minute");
-    updateBpmDisplay(); // final text for the static numbers underneath
-
-    rollTarget = target;
-    if (rollActive) return; // already rolling: just retarget, the loop keeps going
-
+  // Show the scrolling overlay with its position at `from` (does not start the easing loop).
+  function beginRollOverlay(from) {
     ensureRollStrip();
     rollRowH = bpmMainWrap.clientHeight;
     rollSlotTop = bpmMainWrap.offsetTop;
@@ -666,11 +657,143 @@
     bpmMainEl.style.opacity = "0";
     bpmGhostUpEl.style.opacity = "0";
     bpmGhostDnEl.style.opacity = "0";
-
     rollActive = true;
+  }
+
+  function applyBpmText() {
+    bpmMainEl.textContent = bpm;
+    bpmMainEl.setAttribute("aria-label", bpm + " beats per minute");
+    updateBpmDisplay();
+  }
+
+  function setBpmAnimated(value) {
+    var target = clamp(value, BPM_MIN, BPM_MAX);
+    if (target === bpm || dragging) return;
+
+    var from = bpm;
+    bpm = target;
+    applyBpmText(); // final text for the static numbers underneath
+
+    rollTarget = target;
+    if (rollActive) return; // already rolling: just retarget, the loop keeps going
+
+    beginRollOverlay(from);
     rollLast = nowMs();
     scheduleRollFrame();
   }
+
+  // ===== Finger / mouse drag on the tempo display =====
+  // Dragging up scrolls the column up (tempo goes up); dragging down lowers it.
+  // The numbers follow the finger 1:1, and a flick keeps gliding before settling.
+  var dragging = false;       // true once the drag has moved past the tap threshold
+  var dragPending = false;    // pressed down, not yet moved far enough
+  var dragStartY = 0;
+  var dragAnchorY = 0;
+  var dragAnchorPos = 0;
+  var dragLastY = 0;
+  var dragLastT = 0;
+  var dragVel = 0;            // rows per ms, positive = tempo increasing
+  var lastTouchTime = 0;
+  var DRAG_THRESHOLD = 4;     // px before a press counts as a drag
+  var FLICK_GLIDE_MS = 500;   // how far a flick keeps travelling
+
+  function dragBegin(y) {
+    dragPending = true;
+    dragging = false;
+    dragStartY = dragLastY = y;
+    dragLastT = nowMs();
+    dragVel = 0;
+  }
+
+  function dragMove(y) {
+    if (!dragPending && !dragging) return false;
+    if (!dragging) {
+      if (Math.abs(y - dragStartY) < DRAG_THRESHOLD) return false;
+      dragging = true;
+      dragPending = false;
+      stopRollLoop(); // freeze any easing in progress, keep the overlay where it is
+      if (!rollActive) beginRollOverlay(bpm);
+      dragAnchorY = y;
+      dragAnchorPos = rollPos;
+      dragLastY = y;
+      dragLastT = nowMs();
+    }
+    if (!rollActive) { dragging = false; return false; } // cancelled (e.g. tap tempo)
+
+    var t = nowMs();
+    var dtm = t - dragLastT;
+    if (dtm > 0) {
+      var inst = ((dragLastY - y) / rollRowH) / dtm;
+      dragVel = dragVel * 0.7 + inst * 0.3;
+    }
+    dragLastY = y;
+    dragLastT = t;
+
+    rollPos = clamp(dragAnchorPos + (dragAnchorY - y) / rollRowH, BPM_MIN, BPM_MAX);
+    renderRoll();
+
+    var rounded = Math.round(rollPos);
+    if (rounded !== bpm) {
+      bpm = rounded;
+      applyBpmText();
+    }
+    return true;
+  }
+
+  function dragEnd() {
+    dragPending = false;
+    if (!dragging) return;
+    dragging = false;
+
+    var vel = (nowMs() - dragLastT > 80) ? 0 : dragVel; // finger paused before lifting: no glide
+    var target = clamp(Math.round(rollPos + vel * FLICK_GLIDE_MS), BPM_MIN, BPM_MAX);
+    bpm = target;
+    applyBpmText();
+    rollTarget = target;
+    rollLast = nowMs();
+    scheduleRollFrame();
+  }
+
+  var passiveSupported = false;
+  try {
+    var probe = Object.defineProperty({}, "passive", { get: function () { passiveSupported = true; } });
+    window.addEventListener("test", null, probe);
+  } catch (e) { }
+  var noPassive = passiveSupported ? { passive: false } : false;
+
+  bpmCenterEl.addEventListener("touchstart", function (e) {
+    lastTouchTime = nowMs();
+    if (e.touches.length !== 1) return;
+    dragBegin(e.touches[0].clientY);
+  }, noPassive);
+
+  bpmCenterEl.addEventListener("touchmove", function (e) {
+    lastTouchTime = nowMs();
+    if (e.touches.length !== 1) return;
+    if (dragMove(e.touches[0].clientY) && e.cancelable !== false) e.preventDefault();
+  }, noPassive);
+
+  function touchFinish() {
+    lastTouchTime = nowMs();
+    dragEnd();
+  }
+  bpmCenterEl.addEventListener("touchend", touchFinish, false);
+  bpmCenterEl.addEventListener("touchcancel", touchFinish, false);
+
+  // Mouse (desktop). Ignore the emulated mouse events that follow a touch.
+  bpmCenterEl.addEventListener("mousedown", function (e) {
+    if (nowMs() - lastTouchTime < 800 || e.button !== 0) return;
+    dragBegin(e.clientY);
+    e.preventDefault();
+  }, false);
+  document.addEventListener("mousemove", function (e) {
+    if (nowMs() - lastTouchTime < 800) return;
+    dragMove(e.clientY);
+  }, false);
+  document.addEventListener("mouseup", function () {
+    if (nowMs() - lastTouchTime < 800) return;
+    dragEnd();
+  }, false);
 
   updateBpmDisplay();
 
