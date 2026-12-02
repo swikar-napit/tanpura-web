@@ -544,8 +544,10 @@
     updateBpmDisplay();
   }
 
-  // One continuously moving strip, so +5 glides through each number.
-  var bpmRollEl = null;
+  // Three moving strips (upper ghost, main number, lower ghost) that scroll together.
+  var bpmRollEl = null;       // main strip (also used as the "is rolling" token)
+  var bpmRollUpEl = null;     // upper ghost strip
+  var bpmRollDnEl = null;     // lower ghost strip
 
   function removeNode(el) {
     if (el && el.parentNode) el.parentNode.removeChild(el);
@@ -554,8 +556,33 @@
   function cancelBpmRoll() {
     if (!bpmRollEl) return;
     removeNode(bpmRollEl);
-    bpmRollEl = null;
+    removeNode(bpmRollUpEl);
+    removeNode(bpmRollDnEl);
+    bpmRollEl = bpmRollUpEl = bpmRollDnEl = null;
     bpmMainEl.style.opacity = "1";
+    bpmGhostUpEl.style.color = "";
+    bpmGhostDnEl.style.color = "";
+  }
+
+  function buildTrack(className, from, direction, steps, offset, minV, maxV) {
+    var html = "";
+    for (var k = 0; k <= steps; k++) {
+      var v = from + k * direction + offset;
+      html += "<span>" + (v >= minV && v <= maxV ? v : "") + "</span>";
+    }
+    var el = document.createElement("span");
+    el.className = className;
+    el.innerHTML = html;
+    return el;
+  }
+
+  function slideTrack(el, distance, duration) {
+    var tr = "transform " + duration + "ms linear";
+    el.style.webkitTransition = "-webkit-" + tr;
+    el.style.transition = tr;
+    var tf = "translateY(" + (-distance) + "px)";
+    el.style.webkitTransform = tf;
+    el.style.transform = tf;
   }
 
   function setBpmAnimated(value) {
@@ -566,39 +593,41 @@
     var start = bpm;
     var direction = target > start ? 1 : -1;
     var steps = Math.abs(target - start);
-    var html = "";
-    for (var k = 0; k <= steps; k++) html += "<span>" + (start + k * direction) + "</span>";
-    var roll = document.createElement("span");
-    roll.className = "bpm-roll-track";
-    roll.innerHTML = html;
-    bpmMainWrap.appendChild(roll);
-    bpmRollEl = roll;
 
-    bpmMainEl.style.opacity = "0";
     bpm = target;
     bpmMainEl.textContent = bpm;
     bpmMainEl.setAttribute("aria-label", bpm + " beats per minute");
-    updateBpmDisplay();
+    updateBpmDisplay(); // sets the final ghost text; the strips below cover it while rolling
+
+    var roll = buildTrack("bpm-roll-track", start, direction, steps, 0, BPM_MIN, BPM_MAX);
+    var rollUp = buildTrack("bpm-ghost-track", start, direction, steps, -1, BPM_MIN, BPM_MAX);
+    var rollDn = buildTrack("bpm-ghost-track", start, direction, steps, 1, BPM_MIN, BPM_MAX);
+    bpmMainWrap.appendChild(roll);
+    bpmGhostUpEl.appendChild(rollUp);
+    bpmGhostDnEl.appendChild(rollDn);
+    bpmRollEl = roll;
+    bpmRollUpEl = rollUp;
+    bpmRollDnEl = rollDn;
+
+    bpmMainEl.style.opacity = "0";
+    bpmGhostUpEl.style.color = "transparent";
+    bpmGhostDnEl.style.color = "transparent";
 
     var distance = steps * bpmMainWrap.clientHeight;
+    var ghostDistance = steps * bpmGhostUpEl.clientHeight;
     var duration = Math.max(220, steps * 95);
     var raf = window.requestAnimationFrame || function (fn) { return setTimeout(fn, 16); };
     raf(function () {
       if (bpmRollEl !== roll) return;
-      var tr = "transform " + duration + "ms linear";
-      roll.style.webkitTransition = "-webkit-" + tr;
-      roll.style.transition = tr;
-      var tf = "translateY(" + (-distance) + "px)";
-      roll.style.webkitTransform = tf;
-      roll.style.transform = tf;
+      slideTrack(roll, distance, duration);
+      slideTrack(rollUp, ghostDistance, duration);
+      slideTrack(rollDn, ghostDistance, duration);
     });
 
-    // Fallback timer: also guarantees the number is never left hidden.
+    // Fallback timer: also guarantees the numbers are never left hidden.
     setTimeout(function () {
       if (bpmRollEl !== roll) return;
-      removeNode(roll);
-      bpmRollEl = null;
-      bpmMainEl.style.opacity = "1";
+      cancelBpmRoll();
     }, duration + 100);
   }
 
