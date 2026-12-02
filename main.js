@@ -544,91 +544,132 @@
     updateBpmDisplay();
   }
 
-  // Three moving strips (upper ghost, main number, lower ghost) that scroll together.
-  var bpmRollEl = null;       // main strip (also used as the "is rolling" token)
-  var bpmRollUpEl = null;     // upper ghost strip
-  var bpmRollDnEl = null;     // lower ghost strip
+  // While the tempo changes, one tall strip of equal-sized numbers scrolls through
+  // the whole display (upper, middle and lower). Its position is a float that eases
+  // toward the target every frame, so repeated taps / slider drags retarget smoothly.
+  var bpmCenterEl = bpmMainWrap.parentNode;
+  var rollOverlay = null;
+  var rollStrip = null;
+  var rollPos = 0;
+  var rollTarget = 0;
+  var rollRowH = 0;
+  var rollSlotTop = 0;
+  var rollRaf = 0;
+  var rollLast = 0;
+  var rollActive = false;
+  var rollHideTimer = null;
+  var ROLL_TAU = 80; // ms; smaller = snappier
 
   function removeNode(el) {
     if (el && el.parentNode) el.parentNode.removeChild(el);
   }
 
-  function cancelBpmRoll() {
-    if (!bpmRollEl) return;
-    removeNode(bpmRollEl);
-    removeNode(bpmRollUpEl);
-    removeNode(bpmRollDnEl);
-    bpmRollEl = bpmRollUpEl = bpmRollDnEl = null;
-    bpmMainEl.style.opacity = "1";
-    bpmGhostUpEl.style.color = "";
-    bpmGhostDnEl.style.color = "";
+  function nowMs() {
+    return (window.performance && window.performance.now) ? window.performance.now() : new Date().getTime();
   }
 
-  function buildTrack(className, from, direction, steps, offset, minV, maxV) {
+  function ensureRollStrip() {
+    if (rollOverlay) return;
     var html = "";
-    for (var k = 0; k <= steps; k++) {
-      var v = from + k * direction + offset;
-      html += "<span>" + (v >= minV && v <= maxV ? v : "") + "</span>";
+    for (var v = BPM_MIN - 1; v <= BPM_MAX + 1; v++) {
+      html += "<span>" + (v >= BPM_MIN && v <= BPM_MAX ? v : "") + "</span>";
     }
-    var el = document.createElement("span");
-    el.className = className;
-    el.innerHTML = html;
-    return el;
+    rollStrip = document.createElement("span");
+    rollStrip.className = "bpm-roll-track";
+    rollStrip.innerHTML = html;
+    rollOverlay = document.createElement("div");
+    rollOverlay.className = "bpm-roll-view";
+    rollOverlay.setAttribute("aria-hidden", "true");
+    rollOverlay.appendChild(rollStrip);
+    bpmCenterEl.appendChild(rollOverlay);
   }
 
-  function slideTrack(el, distance, duration) {
-    var tr = "transform " + duration + "ms linear";
-    el.style.webkitTransition = "-webkit-" + tr;
-    el.style.transition = tr;
-    var tf = "translateY(" + (-distance) + "px)";
-    el.style.webkitTransform = tf;
-    el.style.transform = tf;
+  function renderRoll() {
+    var ty = rollSlotTop - (rollPos - (BPM_MIN - 1)) * rollRowH;
+    var tf = "translate3d(0," + ty + "px,0)";
+    rollStrip.style.webkitTransform = tf;
+    rollStrip.style.transform = tf;
+  }
+
+  function scheduleRollFrame() {
+    var raf = window.requestAnimationFrame || function (fn) { return setTimeout(fn, 16); };
+    rollRaf = raf(rollFrame);
+  }
+
+  function stopRollLoop() {
+    if (!rollRaf) return;
+    var caf = window.cancelAnimationFrame || clearTimeout;
+    caf(rollRaf);
+    rollRaf = 0;
+  }
+
+  function endRoll() {
+    stopRollLoop();
+    rollActive = false;
+    bpmMainEl.style.opacity = "1";
+    bpmGhostUpEl.style.opacity = "";
+    bpmGhostDnEl.style.opacity = "";
+    if (rollOverlay) {
+      rollOverlay.style.opacity = "0";
+      clearTimeout(rollHideTimer);
+      rollHideTimer = setTimeout(function () {
+        if (!rollActive && rollOverlay) rollOverlay.style.display = "none";
+      }, 160);
+    }
+  }
+
+  function rollFrame() {
+    rollRaf = 0;
+    if (!rollActive) return;
+    var t = nowMs();
+    var dt = Math.min(50, Math.max(0, t - rollLast));
+    rollLast = t;
+    var diff = rollTarget - rollPos;
+    if (Math.abs(diff) < 0.02) {
+      rollPos = rollTarget;
+      renderRoll();
+      endRoll();
+      return;
+    }
+    rollPos += diff * (1 - Math.exp(-dt / ROLL_TAU));
+    renderRoll();
+    scheduleRollFrame();
+  }
+
+  function cancelBpmRoll() {
+    if (rollActive) endRoll();
   }
 
   function setBpmAnimated(value) {
     var target = clamp(value, BPM_MIN, BPM_MAX);
     if (target === bpm) return;
 
-    cancelBpmRoll();
-    var start = bpm;
-    var direction = target > start ? 1 : -1;
-    var steps = Math.abs(target - start);
-
+    var from = bpm;
     bpm = target;
     bpmMainEl.textContent = bpm;
     bpmMainEl.setAttribute("aria-label", bpm + " beats per minute");
-    updateBpmDisplay(); // sets the final ghost text; the strips below cover it while rolling
+    updateBpmDisplay(); // final text for the static numbers underneath
 
-    var roll = buildTrack("bpm-roll-track", start, direction, steps, 0, BPM_MIN, BPM_MAX);
-    var rollUp = buildTrack("bpm-ghost-track", start, direction, steps, -1, BPM_MIN, BPM_MAX);
-    var rollDn = buildTrack("bpm-ghost-track", start, direction, steps, 1, BPM_MIN, BPM_MAX);
-    bpmMainWrap.appendChild(roll);
-    bpmGhostUpEl.appendChild(rollUp);
-    bpmGhostDnEl.appendChild(rollDn);
-    bpmRollEl = roll;
-    bpmRollUpEl = rollUp;
-    bpmRollDnEl = rollDn;
+    rollTarget = target;
+    if (rollActive) return; // already rolling: just retarget, the loop keeps going
 
+    ensureRollStrip();
+    rollRowH = bpmMainWrap.clientHeight;
+    rollSlotTop = bpmMainWrap.offsetTop;
+    rollPos = from;
+    renderRoll();
+
+    clearTimeout(rollHideTimer);
+    rollOverlay.style.display = "block";
+    void rollOverlay.offsetWidth; // let the fade-in transition start from opacity 0
+    rollOverlay.style.opacity = "1";
     bpmMainEl.style.opacity = "0";
-    bpmGhostUpEl.style.color = "transparent";
-    bpmGhostDnEl.style.color = "transparent";
+    bpmGhostUpEl.style.opacity = "0";
+    bpmGhostDnEl.style.opacity = "0";
 
-    var distance = steps * bpmMainWrap.clientHeight;
-    var ghostDistance = steps * bpmGhostUpEl.clientHeight;
-    var duration = Math.max(220, steps * 95);
-    var raf = window.requestAnimationFrame || function (fn) { return setTimeout(fn, 16); };
-    raf(function () {
-      if (bpmRollEl !== roll) return;
-      slideTrack(roll, distance, duration);
-      slideTrack(rollUp, ghostDistance, duration);
-      slideTrack(rollDn, ghostDistance, duration);
-    });
-
-    // Fallback timer: also guarantees the numbers are never left hidden.
-    setTimeout(function () {
-      if (bpmRollEl !== roll) return;
-      cancelBpmRoll();
-    }, duration + 100);
+    rollActive = true;
+    rollLast = nowMs();
+    scheduleRollFrame();
   }
 
   updateBpmDisplay();
