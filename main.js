@@ -77,6 +77,8 @@
   var currentDroneFile = null; // e.g. "c" or "mc"
   var practiceStartedDrone = false;
   var droneRequestId = 0;
+  var outNode = null;          // master output (goes to a hidden <audio> so the OS treats it as media)
+  var keepAliveEl = null;      // hidden <audio> element that keeps playback alive in background
 
   var DRONE_FADE = 0.04;
 
@@ -89,14 +91,97 @@
       audioCtx = new AudioCtor();
       gainNode = audioCtx.createGain();
       gainNode.gain.value = volSlider.value / 100;
-      gainNode.connect(audioCtx.destination);
+      outNode = audioCtx.createGain();
+      gainNode.connect(outNode);
+      setupBackgroundOutput(audioCtx);
+      audioCtx.onstatechange = function () {
+        // Phone call / lock / app switch can suspend or "interrupt" the context.
+        if ((audioCtx.state === "suspended" || audioCtx.state === "interrupted") &&
+          (isPlaying || metroIsPlaying) && !document.hidden) {
+          resumeContext();
+        }
+      };
     }
     return audioCtx;
   }
 
+  // Route all sound through a MediaStream -> <audio> element. Mobile browsers keep
+  // playing (screen off / app in background) for media elements, but they suspend a
+  // bare AudioContext. Falls back to the normal output on browsers without support.
+  function connectDirect() {
+    try { outNode.disconnect(); } catch (e) { }
+    outNode.connect(audioCtx.destination);
+    keepAliveEl = null;
+  }
+
+  function setupBackgroundOutput(ctx) {
+    try {
+      if (ctx.createMediaStreamDestination && window.Audio) {
+        var dest = ctx.createMediaStreamDestination();
+        var el = new Audio();
+        if ("srcObject" in el) {
+          el.srcObject = dest.stream;
+          el.setAttribute("playsinline", "");
+          outNode.connect(dest);
+          keepAliveEl = el;
+          return;
+        }
+      }
+    } catch (e) { }
+    outNode.connect(ctx.destination);
+  }
+
+  function startKeepAlive() {
+    if (!keepAliveEl) return;
+    try {
+      var p = keepAliveEl.play();
+      if (p && typeof p.then === "function") {
+        p.then(null, function () { connectDirect(); }); // blocked -> never go silent
+      }
+    } catch (e) { connectDirect(); }
+    updateMediaSession(true);
+  }
+
+  function syncKeepAlive() {
+    if (!keepAliveEl) return;
+    if (!isPlaying && !metroIsPlaying) {
+      try { keepAliveEl.pause(); } catch (e) { }
+      updateMediaSession(false);
+    }
+  }
+
+  // Lock-screen / notification controls.
+  function updateMediaSession(playing) {
+    if (!("mediaSession" in navigator)) return;
+    try {
+      if (window.MediaMetadata && !updateMediaSession.done) {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: "Web Tanpura", artist: "Tanpura drone & metronome"
+        });
+        navigator.mediaSession.setActionHandler("play", function () {
+          if (!isPlaying) transportBtn.click();
+        });
+        navigator.mediaSession.setActionHandler("pause", function () {
+          if (isPlaying) { stopTanpura(); setTransportUI(false); }
+          if (metroIsPlaying) metroBtn.click();
+        });
+        updateMediaSession.done = true;
+      }
+      navigator.mediaSession.playbackState = playing ? "playing" : "paused";
+    } catch (e) { }
+  }
+
+  // Coming back to the page: make sure everything is running again.
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden || !(isPlaying || metroIsPlaying)) return;
+    resumeContext();
+    if (keepAliveEl && keepAliveEl.paused) startKeepAlive();
+  }, false);
+
   // Old Safari has no ctx.resume() / ctx.state. Handle both cases.
   function resumeContext() {
     var ctx = getAudioContext();
+    startKeepAlive();
     if (ctx.state === "suspended" && typeof ctx.resume === "function") {
       try {
         var p = ctx.resume();
@@ -317,6 +402,7 @@
     isPlaying = false;
     practiceStartedDrone = false;
     refreshSwaraHighlight();
+    syncKeepAlive();
   }
 
   // Change the drone to `note` at audio time `when` (used by Sargam practice).
@@ -880,7 +966,7 @@
     gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.06);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(outNode);
     if (osc.start) osc.start(time); else osc.noteOn(time);
     if (osc.stop) osc.stop(time + 0.07); else osc.noteOff(time + 0.07);
 
@@ -890,7 +976,9 @@
 
   function metroScheduler() {
     var ctx = getAudioContext();
-    while (nextNoteTime < ctx.currentTime + SCHEDULE_AHEAD_TIME) {
+    if (nextNoteTime < ctx.currentTime - 0.2) nextNoteTime = ctx.currentTime + 0.05; // after a suspend
+    var ahead = document.hidden ? 2.0 : SCHEDULE_AHEAD_TIME;
+    while (nextNoteTime < ctx.currentTime + ahead) {
       if (currentBeat === 0) onBarStart(nextNoteTime); // Sargam practice moves on the downbeat
       scheduleClick(currentBeat, nextNoteTime);
       nextNoteTime += 60.0 / bpm;
@@ -916,6 +1004,7 @@
     metroIsPlaying = false;
     each(metroLightsEl.querySelectorAll(".metro-light"), function (l) { l.classList.remove("lit"); });
     if (practiceOn) endPractice();
+    syncKeepAlive();
   }
 
   // Tap tempo: average the last few taps; forget them after a 2 s pause.
